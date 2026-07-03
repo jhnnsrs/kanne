@@ -1,6 +1,8 @@
 # pyright: reportUnknownVariableType=false, reportUnknownMemberType=false, reportUnknownParameterType=false, reportUnknownArgumentType=false
 # pint's ``Quantity`` resolves to a partially-unknown generic under strict type
 # checkers, so any annotation referencing it would otherwise be flagged here.
+import re
+from functools import lru_cache
 from typing import Any, Awaitable, Callable, ClassVar, TypeAlias, TypeVar, Union
 
 import pint
@@ -34,7 +36,7 @@ def _to_quantity(
     elif isinstance(v, pint.Quantity):
         q = v
     elif isinstance(v, str):
-        q = registry(v)
+        q = registry(cls._normalize_string(v))
     else:
         raise ValueError(
             f"Invalid input for {cls.__name__}: {v!r}. Pass a unit-bearing string "
@@ -48,12 +50,15 @@ def _to_quantity(
     # it here, and fail loudly now if the foreign registry defined the unit
     # differently — or not at all — instead of letting it slip through.
     q = _into_current_registry(q, registry, v, cls)
-    expected = registry.get_dimensionality(cls.reference_unit)
-    if q.dimensionality != expected:
-        raise ValueError(
-            f"{v!r} has dimensionality {q.dimensionality} but {cls.__name__} "
-            f"requires {expected}"
-        )
+    # Dimension-locked types enforce their dimensionality; a type with no
+    # reference_unit (GenericQuantity) accepts any dimension.
+    if cls.reference_unit:
+        expected = registry.get_dimensionality(cls.reference_unit)
+        if q.dimensionality != expected:
+            raise ValueError(
+                f"{v!r} has dimensionality {q.dimensionality} but {cls.__name__} "
+                f"requires {expected}"
+            )
     return q
 
 
@@ -130,15 +135,37 @@ class PintQuantity:
     #: falls back to just :attr:`reference_unit`.
     proposed_units: ClassVar[tuple[str, ...]] = ()
 
+    #: The declared pint dimensionality string (e.g. ``"[time]"``), for introspection only.
+    #: Set on types built via :meth:`GenericQuantity.define` / ``GenericQuantity[...]`` —
+    #: either the dimension passed explicitly or the one inferred from :attr:`reference_unit`.
+    #: The dimension *lock* still rides :attr:`reference_unit` (see :func:`_to_quantity`),
+    #: not this attribute. Empty on the hand-written dimension classes.
+    declared_dimension: ClassVar[str] = ""
+
+    #: When True, the type imposes no dimension (any unit-bearing value is accepted) and
+    #: an empty :attr:`reference_unit` is permitted. Set via the ``allow_any_dimension``
+    #: subclass keyword — see :class:`GenericQuantity`.
+    _allow_any_dimension: ClassVar[bool] = False
+
     __slots__ = ("_quantity",)
 
     def __init__(self, value: "CoercibleValue") -> None:
         self._quantity: "pint.Quantity[Any]" = _to_quantity(value, type(self))
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:  # noqa: ANN401
+    def __init_subclass__(cls, allow_any_dimension: bool = False, **kwargs: Any) -> None:  # noqa: ANN401
         super().__init_subclass__(**kwargs)
-        if not cls.reference_unit:
+        cls._allow_any_dimension = allow_any_dimension
+        if not allow_any_dimension and not cls.reference_unit:
             raise TypeError(f"{cls.__name__} must define a non-empty `reference_unit`")
+
+    @classmethod
+    def _normalize_string(cls, value: str) -> str:
+        """Hook to rewrite a unit string before Pint parses it.
+
+        Identity by default; :class:`GenericQuantity` overrides it to accept compact
+        exponent spelling like ``"cm2"``.
+        """
+        return value
 
     # -- numeric / pint bridge -----------------------------------------
     @property
@@ -150,6 +177,14 @@ class PintQuantity:
     def magnitude(self) -> float:
         """The raw magnitude, in the value's own unit."""
         return float(self._quantity.magnitude)
+
+    @property
+    def dimensionality(self) -> Any:  # noqa: ANN401
+        """The pint dimensionality of this value (e.g. ``[length] / [time]``).
+
+        Useful for :class:`GenericQuantity`, whose dimension is only known at runtime.
+        """
+        return self._quantity.dimensionality
 
     def to(self, unit: str) -> "pint.Quantity[Any]":
         """Convert to ``unit`` and return a :class:`pint.Quantity`."""
@@ -468,6 +503,270 @@ class SpecificCapacitance(PintQuantity):
     proposed_units = ("microfarad / centimeter ** 2",)
 
 
+#: A letter immediately followed by digits denotes an exponent ("cm2" -> "cm**2"),
+#: which Pint writes as "**". The lookbehind avoids mangling scientific notation.
+_COMPACT_EXPONENT_RE = re.compile(r"(?<![0-9.])([a-zA-Z])(\d+)")
+
+
+class GenericQuantity(PintQuantity, allow_any_dimension=True):
+    """A dimensionful quantity of *any* dimension.
+
+    Like :class:`PintQuantity` it accepts a unit-bearing string (``"0.12 S/cm2"``,
+    ``"-54.3 mV"``, ``"2 mM"``), a :class:`pint.Quantity`, or another
+    :class:`PintQuantity`, preserves the unit it was given, presents to Pydantic as a
+    string, and rejects bare numbers. Unlike the dimension-locked types it enforces
+    *no* particular dimension — use it where the expected dimension is only known at
+    runtime (e.g. a value whose unit is declared elsewhere), then check
+    :attr:`dimensionality` yourself. Compact exponent spelling (``"S/cm2"``) is
+    accepted as a convenience::
+
+        class SectionParam(BaseModel):
+            value: GenericQuantity
+
+        SectionParam(value="0.12 S/cm2").value.dimensionality   # [current] ** 2 ...
+        SectionParam(value=0.12)                                 # raises — bare number
+
+    **Parametrized aliases.** Subscripting (or :meth:`define`) builds a *dimension-locked*
+    subclass on the fly — a lightweight alternative to hand-writing one. The first argument
+    may be a pint dimension string (it contains ``[``); if omitted, the dimension is inferred
+    from the reference unit. Remaining arguments are proposed units::
+
+        type Duration = GenericQuantity["[time]", "µs", "ms", "s"]  # dim asserted vs unit
+        type Length   = Quantity["µm", "nm", "mm"]                  # dim inferred ([length])
+        Duration = GenericQuantity.define("µs", "ms", "s", dimension="[time]")  # same, typed
+
+        class Sweep(BaseModel):
+            step: Duration          # validates dimension, keeps the given unit
+
+    The subscript form is validated at *runtime* only — a bare unit string or a list of
+    proposed units is not a valid static type argument, so type checkers will flag
+    ``GenericQuantity[...]``; use :meth:`define` (returns ``type[GenericQuantity]``) where a
+    type-checker-clean spelling matters.
+
+    Such aliases also work directly as rekuest-next function-parameter annotations
+    (``def f(x: Quantity["[length]", "µm"]): ...``) — rekuest reflects any
+    :class:`PintQuantity` subclass with a non-empty :attr:`reference_unit` into a QUANTITY
+    port. A *bare*, unparametrized ``GenericQuantity`` has no reference unit and so cannot
+    form such a port; parametrize it for that use.
+    """
+
+    reference_unit = ""  # no fixed dimension; any unit-bearing value is accepted
+
+    @classmethod
+    def _normalize_string(cls, value: str) -> str:
+        return _COMPACT_EXPONENT_RE.sub(r"\1**\2", value)
+
+    @classmethod
+    def define(
+        cls, reference_unit: str, *proposed_units: str, dimension: str = ""
+    ) -> "type[GenericQuantity]":
+        """Build a dimension-locked quantity type defaulting to ``reference_unit`` and
+        offering ``proposed_units``.
+
+        ``dimension`` is optional — omit it to infer the dimension from the unit, or pass a
+        pint dimension string (``"[length]"``) to *assert* it (a mismatch raises
+        :class:`TypeError`). This is the static-checker-clean alternative to the
+        ``GenericQuantity[...]`` subscript form; the two return the same cached class object.
+        """
+        # Normalize compact-exponent spelling ("A/cm2" -> "A/cm**2") in the declared units so
+        # they parse as real pint units, and so both spellings resolve to one cached class.
+        reference_unit = cls._normalize_string(reference_unit)
+        proposed = tuple(cls._normalize_string(u) for u in proposed_units)
+        return _define_quantity(dimension, reference_unit, proposed)
+
+    def __class_getitem__(cls, item: Any) -> "type[GenericQuantity]":  # noqa: ANN401
+        """Runtime-validated subscript sugar for :meth:`define`.
+
+        ``GenericQuantity["[time]", "µs", "ms", "s"]`` -> dimension ``[time]``, reference unit
+        ``µs``, proposed units ``ms``/``s``. A leading pint dimension string is detected
+        because it contains ``[``; drop it (``GenericQuantity["µs", "ms"]``) to infer the
+        dimension from the unit.
+        """
+        params = list(item) if isinstance(item, tuple) else [item]
+        if params and "[" in params[0]:  # leading pint dimension string
+            dimension, rest = params[0], params[1:]
+        else:  # dimension omitted -> infer from the reference unit
+            dimension, rest = "", params
+        if not rest:
+            raise TypeError("GenericQuantity[...] expects at least a reference unit")
+        reference_unit, *proposed = rest
+        return cls.define(reference_unit, *proposed, dimension=dimension)
+
+
+#: Short, natural name for :class:`GenericQuantity` — reads well subscripted, e.g.
+#: ``Quantity["[length]", "µm"]`` or ``Quantity["µs", "ms", "s"]``.
+Quantity = GenericQuantity
+
+
+@lru_cache(maxsize=None)
+def _define_quantity(
+    dimension: str, reference_unit: str, proposed_units: tuple[str, ...]
+) -> "type[GenericQuantity]":
+    """Synthesize (and cache) a dimension-locked :class:`GenericQuantity` subclass.
+
+    The cache is load-bearing twice over: equal parameters return the *same* class object
+    (stable identity, so :data:`DEFAULT_COERCERS` and repeated alias evaluation stay
+    consistent), and it keeps every synthesized class alive for the process lifetime — which
+    rekuest-next's reverse ``reference_unit`` lookup relies on, as it walks
+    ``PintQuantity.__subclasses__()`` when expanding a wire value back into a quantity.
+    """
+    reg = get_current_registry()
+    if dimension:
+        # Explicit dimension: assert the reference unit belongs to it (catch typos). Skipped
+        # silently if the unit/dimension can't be resolved in the current registry yet (e.g.
+        # a custom unit only defined inside a later Kanne context) — the per-value lock in
+        # `_to_quantity` still enforces dimensionality at validation time regardless.
+        try:
+            if reg.get_dimensionality(reference_unit) != reg.get_dimensionality(dimension):
+                raise TypeError(
+                    f"reference unit {reference_unit!r} is not of dimension {dimension!r}"
+                )
+        except pint.UndefinedUnitError:
+            pass
+        resolved = dimension
+    else:
+        # No dimension given: infer it from the reference unit for the class name and
+        # `declared_dimension`. The dimension lock still rides `reference_unit`.
+        try:
+            resolved = str(reg.get_dimensionality(reference_unit))
+        except pint.UndefinedUnitError:
+            resolved = ""
+    cls = type(
+        f"GenericQuantity[{resolved or reference_unit}]",
+        (GenericQuantity,),
+        {
+            "reference_unit": reference_unit,  # drives the dimension lock; the unit is kept
+            # Always offer at least the reference unit as a proposal (matches rekuest's own
+            # `proposed_units_of` fallback), so a dropdown is never empty.
+            "proposed_units": proposed_units or (reference_unit,),
+            "declared_dimension": resolved,  # introspection only
+            "__doc__": f"A {resolved or reference_unit} quantity "
+            f"(default unit {reference_unit!r}).",
+        },
+    )
+    DEFAULT_COERCERS[cls] = aserialize_pint  # rath link matches by exact type()
+    return cls
+
+
+# --- Unit and Dimension scalars -------------------------------------------
+# Validated *metadata* strings (not quantities): a Unit is a parseable pint unit
+# ("mV", "S/cm2"); a Dimension is a parseable pint dimensionality ("[length]").
+# Both accept the arbitrary-units opt-out ("a.u.") and present to Pydantic as strings.
+
+#: Deliberate opt-out for arbitrary units — a normalized signal with no defined
+#: physical dimension. Explicit, so a typo'd real unit still fails. "au" is excluded
+#: (it is pint's astronomical unit).
+ARBITRARY_UNIT = "a.u."
+ARBITRARY_DIMENSION = "[arbitrary]"
+_ARBITRARY_SPELLINGS = frozenset(
+    {"a.u.", "a.u", "arb", "arbitrary unit", "arbitrary units", "arbitrary_unit"}
+)
+
+
+def is_arbitrary_unit(text: object) -> bool:
+    """True if ``text`` is a recognized spelling of arbitrary units (``"a.u."``)."""
+    return isinstance(text, str) and text.strip().lower() in _ARBITRARY_SPELLINGS
+
+
+def _render_dimensionality(dims: Any) -> str:  # noqa: ANN401
+    """Deterministic, order-stable string form of a pint dimensionality."""
+    positive = sorted((d, e) for d, e in dims.items() if e > 0)
+    negative = sorted((d, e) for d, e in dims.items() if e < 0)
+    if not positive and not negative:
+        return "dimensionless"
+
+    def term(d: str, e: Any) -> str:  # noqa: ANN401
+        e = abs(e)
+        return d if e == 1 else f"{d} ** {e:g}"
+
+    rendered = " * ".join(term(d, e) for d, e in positive) if positive else "1"
+    for d, e in negative:
+        rendered += f" / {term(d, e)}"
+    return rendered
+
+
+def parse_unit(raw: object) -> str:
+    """Validate that ``raw`` is a parseable pint unit and return it (given spelling
+    preserved; compact ``"cm2"`` accepted). Rejects a quantity (``"5 mV"``), a bare
+    number, an unknown unit, a dimension, or empty. ``"a.u."`` is accepted."""
+    if not isinstance(raw, str):
+        raise ValueError(f"Unit: expected a unit string, got {raw!r}")
+    text = raw.strip()
+    if not text:
+        raise ValueError("Unit: an empty string is not a unit")
+    if is_arbitrary_unit(text):
+        return ARBITRARY_UNIT
+    normalized = _COMPACT_EXPONENT_RE.sub(r"\1**\2", text)
+    try:
+        get_current_registry().Unit(normalized)
+    except Exception as exc:
+        raise ValueError(f"Unit: {raw!r} is not a valid unit: {exc}") from exc
+    return text
+
+
+def parse_dimension(raw: object) -> str:
+    """Validate that ``raw`` is a parseable pint dimensionality and return its
+    canonical, order-stable form. A unit is accepted and reduced to its dimensionality;
+    ``"dimensionless"``/empty canonicalize to ``"dimensionless"`` and ``"a.u."`` to
+    ``"[arbitrary]"``."""
+    if not isinstance(raw, str):
+        raise ValueError(f"Dimension: expected a dimension string, got {raw!r}")
+    text = raw.strip()
+    if is_arbitrary_unit(text) or text == ARBITRARY_DIMENSION:
+        return ARBITRARY_DIMENSION
+    if not text or text == "dimensionless":
+        return "dimensionless"
+    normalized = _COMPACT_EXPONENT_RE.sub(r"\1**\2", text)
+    try:
+        dims = get_current_registry().get_dimensionality(normalized)
+    except Exception as exc:
+        raise ValueError(f"Dimension: {raw!r} is not a valid pint dimension: {exc}") from exc
+    return _render_dimensionality(dims)
+
+
+def _string_scalar_schema(coerce: "Callable[[Any], Any]") -> CoreSchema:
+    return core_schema.no_info_after_validator_function(
+        coerce,
+        core_schema.str_schema(),
+        serialization=core_schema.plain_serializer_function_ser_schema(
+            str, return_schema=core_schema.str_schema(), when_used="always"
+        ),
+    )
+
+
+class Unit(str):
+    """A physical unit of measurement (``"mV"``, ``"S/cm2"``, ``"second"``, ``"a.u."``).
+
+    A ``str`` subclass validated against the current pint registry — a bad unit, a bare
+    quantity (``"5 mV"``), or a dimension is rejected. Compact spelling (``"cm2"``) is
+    accepted and the given spelling preserved. Presents to Pydantic as a string.
+    """
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source_type: Any, handler: GetCoreSchemaHandler  # noqa: ANN401
+    ) -> CoreSchema:
+        return _string_scalar_schema(lambda v: cls(parse_unit(v)))
+
+
+class Dimension(str):
+    """A physical dimension (``"[length]"``, ``"[current] / [length] ** 2"``, ``"dimensionless"``, ``"[arbitrary]"``).
+
+    A ``str`` subclass validated against the current pint registry and canonicalized to an
+    order-stable string. A unit expression is accepted and reduced to its dimensionality.
+    """
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source_type: Any, handler: GetCoreSchemaHandler  # noqa: ANN401
+    ) -> CoreSchema:
+        return _string_scalar_schema(lambda v: cls(parse_dimension(v)))
+
+
+UnitCoercible: TypeAlias = str
+DimensionCoercible: TypeAlias = str
+
+
 # --- Coercible aliases ----------------------------------------------------
 # Stable public names describing what each dimension type accepts as runtime input:
 # a unit-bearing pint string (``"2 s"``), a :class:`pint.Quantity`, or another
@@ -501,6 +800,7 @@ EnergyCoercible: TypeAlias = CoercibleValue
 PressureCoercible: TypeAlias = CoercibleValue
 ResistivityCoercible: TypeAlias = CoercibleValue
 SpecificCapacitanceCoercible: TypeAlias = CoercibleValue
+GenericQuantityCoercible: TypeAlias = CoercibleValue
 
 
 # --- Serialization helpers (used by the rath contrib link) ----------------
@@ -540,5 +840,6 @@ DEFAULT_COERCERS: dict[Any, Coercer] = {
         Pressure,
         Resistivity,
         SpecificCapacitance,
+        GenericQuantity,
     )
 }

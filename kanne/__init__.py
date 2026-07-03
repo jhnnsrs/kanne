@@ -25,6 +25,10 @@ from .scalars import (
     Pressure,
     Resistivity,
     SpecificCapacitance,
+    GenericQuantity,
+    Quantity,
+    Unit,
+    Dimension,
     CoercibleValue,
     Coercible,
     DurationCoercible,
@@ -48,6 +52,9 @@ from .scalars import (
     PressureCoercible,
     ResistivityCoercible,
     SpecificCapacitanceCoercible,
+    GenericQuantityCoercible,
+    UnitCoercible,
+    DimensionCoercible,
 )
 from .units import (
     registry,
@@ -100,6 +107,10 @@ __all__ = [
     "Pressure",
     "Resistivity",
     "SpecificCapacitance",
+    "GenericQuantity",
+    "Quantity",
+    "Unit",
+    "Dimension",
     # coercible input aliases
     "CoercibleValue",
     "Coercible",
@@ -124,6 +135,9 @@ __all__ = [
     "PressureCoercible",
     "ResistivityCoercible",
     "SpecificCapacitanceCoercible",
+    "GenericQuantityCoercible",
+    "UnitCoercible",
+    "DimensionCoercible",
     # units registry
     "registry",
     # time
