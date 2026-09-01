@@ -20,9 +20,7 @@ _Q = TypeVar("_Q", bound="PintQuantity")
 CoercibleValue: TypeAlias = Union[str, "pint.Quantity[Any]", "PintQuantity"]
 
 
-def _to_quantity(
-    v: Any, cls: "type[PintQuantity]"
-) -> "pint.Quantity[Any]":  # noqa: ANN401
+def _to_quantity(v: Any, cls: "type[PintQuantity]") -> "pint.Quantity[Any]":  # noqa: ANN401
     """Coerce a *coercible* value into a :class:`pint.Quantity` of the dimension
     declared by ``cls``, preserving whatever unit the value carries.
 
@@ -152,7 +150,9 @@ class PintQuantity:
     def __init__(self, value: "CoercibleValue") -> None:
         self._quantity: "pint.Quantity[Any]" = _to_quantity(value, type(self))
 
-    def __init_subclass__(cls, allow_any_dimension: bool = False, **kwargs: Any) -> None:  # noqa: ANN401
+    def __init_subclass__(
+        cls, allow_any_dimension: bool = False, **kwargs: Any
+    ) -> None:  # noqa: ANN401
         super().__init_subclass__(**kwargs)
         cls._allow_any_dimension = allow_any_dimension
         if not allow_any_dimension and not cls.reference_unit:
@@ -617,7 +617,9 @@ def _define_quantity(
         # a custom unit only defined inside a later Kanne context) — the per-value lock in
         # `_to_quantity` still enforces dimensionality at validation time regardless.
         try:
-            if reg.get_dimensionality(reference_unit) != reg.get_dimensionality(dimension):
+            if reg.get_dimensionality(reference_unit) != reg.get_dimensionality(
+                dimension
+            ):
                 raise TypeError(
                     f"reference unit {reference_unit!r} is not of dimension {dimension!r}"
                 )
@@ -720,7 +722,9 @@ def parse_dimension(raw: object) -> str:
     try:
         dims = get_current_registry().get_dimensionality(normalized)
     except Exception as exc:
-        raise ValueError(f"Dimension: {raw!r} is not a valid pint dimension: {exc}") from exc
+        raise ValueError(
+            f"Dimension: {raw!r} is not a valid pint dimension: {exc}"
+        ) from exc
     return _render_dimensionality(dims)
 
 
@@ -744,7 +748,9 @@ class Unit(str):
 
     @classmethod
     def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler  # noqa: ANN401
+        cls,
+        source_type: Any,
+        handler: GetCoreSchemaHandler,  # noqa: ANN401
     ) -> CoreSchema:
         return _string_scalar_schema(lambda v: cls(parse_unit(v)))
 
@@ -758,7 +764,9 @@ class Dimension(str):
 
     @classmethod
     def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler  # noqa: ANN401
+        cls,
+        source_type: Any,
+        handler: GetCoreSchemaHandler,  # noqa: ANN401
     ) -> CoreSchema:
         return _string_scalar_schema(lambda v: cls(parse_dimension(v)))
 
