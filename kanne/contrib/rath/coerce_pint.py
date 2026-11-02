@@ -1,12 +1,13 @@
 from rath.links.base import ContinuationLink
 from rath.links.parsing import ParsingLink, Operation, apply_typemap_recursive
 from pydantic import Field, BaseModel
-from typing import Any, Callable, Dict, Awaitable
+from typing import Any
+from collections.abc import Callable, Awaitable
 from kanne.scalars import DEFAULT_COERCERS
 
 
 class CoercePintLink(ParsingLink):
-    coercers: Dict[Any, Callable[[Any], Awaitable[Any]]] = Field(
+    coercers: dict[Any, Callable[[Any], Awaitable[Any]]] = Field(
         default=DEFAULT_COERCERS
     )
 

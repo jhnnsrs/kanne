@@ -2,8 +2,9 @@
 # pint's ``Quantity`` resolves to a partially-unknown generic under strict type
 # checkers, so any annotation referencing it would otherwise be flagged here.
 import re
-from functools import lru_cache
-from typing import Any, Awaitable, Callable, ClassVar, TypeAlias, TypeVar, Union
+from functools import lru_cache, cache
+from typing import Any, ClassVar, TypeAlias, TypeVar, Union
+from collections.abc import Awaitable, Callable
 
 import pint
 from pydantic import GetCoreSchemaHandler
@@ -598,7 +599,7 @@ class GenericQuantity(PintQuantity, allow_any_dimension=True):
 Quantity = GenericQuantity
 
 
-@lru_cache(maxsize=None)
+@cache
 def _define_quantity(
     dimension: str, reference_unit: str, proposed_units: tuple[str, ...]
 ) -> "type[GenericQuantity]":

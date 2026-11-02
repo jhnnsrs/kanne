@@ -28,6 +28,10 @@ include = ["kanne"]
 [tool.hatch.build.targets.wheel]
 include = ["kanne"]
 
+
+[tool.ruff.lint]
+extend-select = ["UP"]
+extend-ignore = ["UP037", "UP038", "UP042"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
