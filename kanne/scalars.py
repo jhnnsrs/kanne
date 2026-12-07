@@ -2,7 +2,7 @@
 # pint's ``Quantity`` resolves to a partially-unknown generic under strict type
 # checkers, so any annotation referencing it would otherwise be flagged here.
 import re
-from functools import lru_cache, cache
+from functools import cache
 from typing import Any, ClassVar, TypeAlias, TypeVar, Union
 from collections.abc import Awaitable, Callable
 
@@ -490,6 +490,20 @@ class Pressure(PintQuantity):
     proposed_units = ("Pa", "kPa", "bar")
 
 
+class MagneticFluxDensity(PintQuantity):
+    """A magnetic flux density (``"3 T"``, ``"50 mT"``)."""
+
+    reference_unit = "tesla"
+    proposed_units = ("uT", "mT", "T")
+
+
+class Angle(PintQuantity):
+    """A plane angle (``"90 deg"``, ``"1.57 rad"``)."""
+
+    reference_unit = "degree"
+    proposed_units = ("deg", "rad")
+
+
 class Resistivity(PintQuantity):
     """An axial resistivity (NEURON Ra, ``"35.4 Ω*cm"``, ``"100 Ω*cm"``)."""
 
@@ -807,6 +821,8 @@ ElectricalResistanceCoercible: TypeAlias = CoercibleValue
 PowerCoercible: TypeAlias = CoercibleValue
 EnergyCoercible: TypeAlias = CoercibleValue
 PressureCoercible: TypeAlias = CoercibleValue
+MagneticFluxDensityCoercible: TypeAlias = CoercibleValue
+AngleCoercible: TypeAlias = CoercibleValue
 ResistivityCoercible: TypeAlias = CoercibleValue
 SpecificCapacitanceCoercible: TypeAlias = CoercibleValue
 GenericQuantityCoercible: TypeAlias = CoercibleValue
@@ -847,6 +863,8 @@ DEFAULT_COERCERS: dict[Any, Coercer] = {
         Power,
         Energy,
         Pressure,
+        MagneticFluxDensity,
+        Angle,
         Resistivity,
         SpecificCapacitance,
         GenericQuantity,

@@ -99,7 +99,8 @@ dimension:
 | `Mass` | `"5 mg"` | `Power` | `"5 mW"` |
 | `Temperature` | `"37 degC"` | `Energy` | `"5 mJ"` |
 | `AmountOfSubstance` | `"5 mmol"` | `Pressure` | `"2 bar"` |
-| `Concentration` | `"1 mM"` | | |
+| `Concentration` | `"1 mM"` | `MagneticFluxDensity` | `"3 T"` |
+| `Angle` | `"90 deg"` | | |
 
 Need another? One line:
 
