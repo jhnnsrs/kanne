@@ -1,6 +1,8 @@
 # pyright: reportUnknownVariableType=false
 # The re-exported ``*Coercible`` aliases contain ``pint.Quantity``, which resolves to
 # a partially-unknown generic under strict type checkers; suppress at the import site.
+from typing import TYPE_CHECKING, Any
+
 from .scalars import (
     PintQuantity,
     PintScalar,
@@ -60,28 +62,43 @@ from .scalars import (
     UnitCoercible,
     DimensionCoercible,
 )
-from .units import (
-    registry,
-    s, ms, us, ns, minute, hour,
-    Hz, kHz, MHz,
-    m, cm, mm, um, nm,
-    L, mL, uL, nL,
-    kg, g, mg, ug,
-    K, degC,
-    mol, mmol, umol, nmol,
-    M, mM, uM, nM, pM,
-    A, mA, uA, nA, pA,
-    V, mV, uV,
-    C, nC, pC,
-    F, uF, nF, pF,
-    S, mS, uS, nS,
-    ohm, kohm, Mohm, Gohm,
-    W, mW,
-    J, mJ,
-    Pa, kPa, bar,
-)
 from .helpers import define_unit
 from .vars import get_current_registry
+
+if TYPE_CHECKING:
+    from .units import (
+        registry,
+        s, ms, us, ns, minute, hour,
+        Hz, kHz, MHz,
+        m, cm, mm, um, nm,
+        L, mL, uL, nL,
+        kg, g, mg, ug,
+        K, degC,
+        mol, mmol, umol, nmol,
+        M, mM, uM, nM, pM,
+        A, mA, uA, nA, pA,
+        V, mV, uV,
+        C, nC, pC,
+        F, uF, nF, pF,
+        S, mS, uS, nS,
+        ohm, kohm, Mohm, Gohm,
+        W, mW,
+        J, mJ,
+        Pa, kPa, bar,
+    )
+else:
+    # Importing kanne does not import pint: the units, and the registry they are of, are
+    # made when one is first used.
+    del registry  # the submodule of that name, which the instance takes the place of
+
+    def __getattr__(name: str) -> Any:  # noqa: ANN401
+        if name in __all__:
+            from . import units
+
+            value = globals()[name] = getattr(units, name)
+            return value
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "define_unit",

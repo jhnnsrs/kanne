@@ -1,13 +1,18 @@
 from contextvars import ContextVar, Token
-from kanne.registry import KanneRegistry, get_global_registry
+from typing import TYPE_CHECKING
+
+from kanne.registry import get_global_registry
+
+if TYPE_CHECKING:
+    from kanne.registry import KanneRegistry
 
 
-current_kanne_registry: ContextVar[KanneRegistry | None] = ContextVar(
+current_kanne_registry: ContextVar["KanneRegistry | None"] = ContextVar(
     "current_kanne_registry", default=None
 )
 
 
-def get_current_registry(allow_global: bool = True) -> KanneRegistry:
+def get_current_registry(allow_global: bool = True) -> "KanneRegistry":
     """Get the current KanneRegistry from context, or create a new one."""
     registry = current_kanne_registry.get()
     if registry is None:
@@ -21,7 +26,7 @@ def get_current_registry(allow_global: bool = True) -> KanneRegistry:
     return registry
 
 
-def set_current_registry(registry: KanneRegistry) -> Token["KanneRegistry | None"]:
+def set_current_registry(registry: "KanneRegistry") -> Token["KanneRegistry | None"]:
     """Set the current KanneRegistry in context."""
     return current_kanne_registry.set(registry)
 

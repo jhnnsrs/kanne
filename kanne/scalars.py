@@ -3,14 +3,16 @@
 # checkers, so any annotation referencing it would otherwise be flagged here.
 import re
 from functools import cache
-from typing import Any, ClassVar, TypeAlias, TypeVar, Union
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, TypeVar, Union
 from collections.abc import Awaitable, Callable
 
-import pint
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
 
 from kanne.vars import get_current_registry
+
+if TYPE_CHECKING:
+    import pint
 
 _Q = TypeVar("_Q", bound="PintQuantity")
 
@@ -29,6 +31,8 @@ def _to_quantity(v: Any, cls: "type[PintQuantity]") -> "pint.Quantity[Any]":  # 
     :class:`pint.Quantity`, or a unit-bearing string Pint can parse (``"1 mm"``).
     A bare number is rejected — there is no canonical unit to attach it to.
     """
+    import pint
+
     registry = get_current_registry()
     if isinstance(v, PintQuantity):
         q: "pint.Quantity[Any]" = v._quantity
@@ -77,6 +81,8 @@ def _into_current_registry(
     """
     if q._REGISTRY is registry:
         return q
+    import pint
+
     try:
         return registry.Quantity(q.magnitude, str(q.units))
     except pint.UndefinedUnitError as e:
@@ -204,6 +210,8 @@ class PintQuantity:
         """
         if isinstance(self, PintQuantity):
             return f"{self._quantity:~}"
+        import pint
+
         if isinstance(self, pint.Quantity):
             cause = (
                 f"a raw pint.Quantity ({self!r}) was assigned straight to the "
@@ -324,6 +332,8 @@ class PintQuantity:
 
     # -- comparisons (dimensionful against quantity-like operands) -----
     def __eq__(self, other: object) -> bool:
+        import pint
+
         if isinstance(other, (PintQuantity, pint.Quantity)):
             return bool(self.quantity == _as_operand(other))
         return NotImplemented
@@ -625,6 +635,8 @@ def _define_quantity(
     rekuest-next's reverse ``reference_unit`` lookup relies on, as it walks
     ``PintQuantity.__subclasses__()`` when expanding a wire value back into a quantity.
     """
+    import pint
+
     reg = get_current_registry()
     if dimension:
         # Explicit dimension: assert the reference unit belongs to it (catch typos). Skipped
