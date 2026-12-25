@@ -3,6 +3,7 @@
 import pytest
 import pint
 from pydantic import BaseModel, ValidationError
+from typing_extensions import TypeAliasType
 
 from kanne.kanne import Kanne
 from kanne.registry import KanneRegistry
@@ -94,7 +95,8 @@ def test_accepts_a_pintquantity_instance():
 
 
 def test_subscript_alias_locks_dimension_and_round_trips():
-    type Duration = Quantity["[length]", "µm", "nm", "mm"]
+    # What `type Duration = ...` makes, spelled so that Python 3.11 can read it too.
+    Duration = TypeAliasType("Duration", Quantity["[length]", "µm", "nm", "mm"])
 
     class M(BaseModel):
         dur: Duration
