@@ -44,5 +44,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: uv run semantic-release publish
 
+      # Only what this push released is built: a push without a feature or a fix has nothing to publish.
       - name: Publish to Pypi
+        if: hashFiles('dist/*') != ''
         run: uv publish
