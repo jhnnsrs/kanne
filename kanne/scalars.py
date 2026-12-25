@@ -39,7 +39,11 @@ def _to_quantity(v: Any, cls: "type[PintQuantity]") -> "pint.Quantity[Any]":  # 
     elif isinstance(v, pint.Quantity):
         q = v
     elif isinstance(v, str):
-        q = registry(cls._normalize_string(v))
+        try:
+            q = registry(cls._normalize_string(v))
+        except pint.UndefinedUnitError as error:
+            # An AttributeError of pint's, which pydantic would let through without its field.
+            raise ValueError(f"{v!r} is no {cls.__name__}: {error}") from error
     else:
         raise ValueError(
             f"Invalid input for {cls.__name__}: {v!r}. Pass a unit-bearing string "

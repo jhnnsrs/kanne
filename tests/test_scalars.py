@@ -1,6 +1,6 @@
 import pytest
 import pint
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from kanne.kanne import Kanne
 from kanne.scalars import (
@@ -222,3 +222,11 @@ def test_validate_from_quantity():
 def test_validate_rejects_wrong_dimension():
     with pytest.raises(Exception):
         Length.validate("2 s")
+
+
+def test_a_unit_nobody_knows_is_an_error_of_the_field_it_was_given_for() -> None:
+    class Setup(BaseModel):
+        width: Length
+
+    with pytest.raises(ValidationError, match="'foos' is not defined"):
+        Setup(width="5 foos")  # pyright: ignore[reportArgumentType]
