@@ -209,7 +209,9 @@ class PintQuantity:
         '_quantity'`` that Pint would surface.
         """
         if isinstance(self, PintQuantity):
-            return f"{self._quantity:~}"
+            # The micro sign, whichever of its two spellings the installed pint writes
+            # (a Greek mu since 0.26): the wire form does not depend on a version of pint.
+            return f"{self._quantity:~}".replace("\u03bc", "\u00b5")
         import pint
 
         if isinstance(self, pint.Quantity):

@@ -154,7 +154,8 @@ def test_json_round_trip_preserves_non_ascii_unit_symbols():
 
     with_micro = W(d="2.5 um")
     js = with_micro.model_dump_json()
-    assert "µm" in js  # serialized with the micro sign, not "um"
+    # The micro sign (U+00B5), not "um", and not the Greek mu newer pints write.
+    assert "\u00b5m" in js
     # The non-ASCII char is real UTF-8, not an \\uXXXX escape.
     assert "\\u" not in js
     back = W.model_validate_json(js)
