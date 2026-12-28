@@ -74,3 +74,11 @@ def test_arbitrary_unit_and_dimension(spelling):
 def test_bare_au_is_astronomical_unit_not_arbitrary():
     assert UModel(u="au").u == "au"
     assert DModel(d="au").d != "[arbitrary]"
+
+
+# --- Hounsfield units --------------------------------------------------------
+
+
+def test_hounsfield_is_a_unit_of_its_own():
+    assert UModel(u="HU").u == "HU"
+    assert DModel(d="HU").d == "[hounsfield]"
