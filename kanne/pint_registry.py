@@ -18,7 +18,7 @@ DEFINITIONS = (
 class KanneRegistry(pint.UnitRegistry[Any]):
     """Custom Pint UnitRegistry for Kanne with predefined units."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         for definition in DEFINITIONS:
             self.define(definition)
