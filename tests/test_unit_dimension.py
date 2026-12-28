@@ -82,3 +82,8 @@ def test_bare_au_is_astronomical_unit_not_arbitrary():
 def test_hounsfield_is_a_unit_of_its_own():
     assert UModel(u="HU").u == "HU"
     assert DModel(d="HU").d == "[hounsfield]"
+
+
+def test_what_a_detector_counts_is_no_plain_number():
+    dimensions = [DModel(d=unit).d for unit in ("photons", "electron", "ADU", "count")]
+    assert dimensions == ["[photon]", "[electron]", "[adu]", "dimensionless"]

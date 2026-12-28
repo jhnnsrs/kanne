@@ -4,9 +4,15 @@ from typing import Any
 
 import pint
 
-#: What pint does not know. HU, a CT's numbers: a scale with its nothing at water's, which
-#: converts to no other unit.
-DEFINITIONS = ("hounsfield_unit = [hounsfield] = HU = hounsfield",)
+#: What pint does not know, each converting to no other unit. HU, a CT's numbers: a scale with
+#: its nothing at water's. What a detector counted: photons, electrons, or the steps of its
+#: converter (analog-to-digital units), which are neither.
+DEFINITIONS = (
+    "hounsfield_unit = [hounsfield] = HU = hounsfield",
+    "photon = [photon]",
+    "electron = [electron]",
+    "adu = [adu] = _ = ADU",
+)
 
 
 class KanneRegistry(pint.UnitRegistry[Any]):
